@@ -767,6 +767,7 @@ class YouTubeDownloaderApp(App):
 
         PythonActivity = autoclass("org.kivy.android.PythonActivity")
         ContentValues = autoclass("android.content.ContentValues")
+        JavaBoolean = autoclass("java.lang.Boolean")
         MediaStoreVideoMedia = autoclass("android.provider.MediaStore$Video$Media")
         FileInputStream = autoclass("java.io.FileInputStream")
         Channels = autoclass("java.nio.channels.Channels")
@@ -789,7 +790,7 @@ class YouTubeDownloaderApp(App):
         values.put("mime_type", mime_types.get(extension, "video/mp4"))
         if BuildVersion.SDK_INT >= 29:
             values.put("relative_path", "Movies/YouTube")
-            values.put("is_pending", 1)
+            values.put("is_pending", JavaBoolean(True))
         else:
             # Legacy public-storage path for Android 9 and earlier.
             Environment = autoclass("android.os.Environment")
@@ -840,7 +841,7 @@ class YouTubeDownloaderApp(App):
 
             if BuildVersion.SDK_INT >= 29:
                 published = ContentValues()
-                published.put("is_pending", 0)
+                published.put("is_pending", JavaBoolean(False))
                 updated = resolver.update(uri, published, None, None)
                 if updated <= 0:
                     raise RuntimeError("MediaStore could not publish the downloaded video")

@@ -82,3 +82,7 @@ YouTube_Downloader_Project/
 ```
 
 Buildozer's `.buildozer/` folder and native binaries are generated during the build and are intentionally excluded from the source ZIP.
+
+## Version 1.2.3 changes
+
+The MediaStore `IS_PENDING` values are now passed as explicit `java.lang.Boolean` objects to avoid Pyjnius overload resolution errors.

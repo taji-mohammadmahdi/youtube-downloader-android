@@ -8,7 +8,7 @@ package.domain = org.example
 # Project source
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,otf
-version = 1.2.2
+version = 1.2.3
 
 # Dependencies. FFmpeg is the python-for-android native recipe (not a pip package).
 # QuickJS-NG is cross-compiled by build_android.sh and packaged as libqjsbin.so.
