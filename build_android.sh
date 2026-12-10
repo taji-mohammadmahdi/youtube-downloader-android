@@ -81,8 +81,9 @@ QJS_BIN="$(find "$QJS_BUILD" -type f -name qjs -perm -111 -print -quit)"
 cp "$QJS_BIN" "$VENDOR/qjs"
 "$LLVM_STRIP" "$VENDOR/qjs" || true
 chmod 755 "$VENDOR/qjs"
-"$LLVM_READELF" -h "$VENDOR/qjs" | grep -q 'AArch64' \
-  || fail "فایل qjs ساخته شد اما معماری آن Android arm64 نیست."
+  QJS_FILE_INFO="$(file "$VENDOR/qjs")"
+  [[ "$QJS_FILE_INFO" == *"aarch64"* && "$QJS_FILE_INFO" == *"/system/bin/linker64"* ]] \
+    || fail "فایل qjs برای Android arm64 معتبر نیست: $QJS_FILE_INFO"
 
 say "مرحله ۳ از ۴: اضافه‌کردن qjs به کتابخانه‌های native که Android اجازه اجرای آن‌ها را می‌دهد"
 # python-for-android exposes executable native libraries named
