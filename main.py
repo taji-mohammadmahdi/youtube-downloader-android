@@ -49,6 +49,18 @@ def fa(text):
         return str(text)
 
 
+def safe_technical_text(value, limit=220):
+    """Return readable ASCII diagnostics for the Roboto technical label."""
+    text = str(value or "")
+    # Remove ANSI escapes and control characters from third-party error output.
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    text = text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    # Keep basic printable ASCII only; Persian explanations are shown separately.
+    text = "".join(ch if 32 <= ord(ch) <= 126 else " " for ch in text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:limit] or "No readable technical details. Check Android logcat."
+
+
 def find_persian_font():
     """Find an Android Noto Arabic font without bundling a font file."""
     candidates = (
@@ -84,13 +96,13 @@ PERSIAN_FONT = find_persian_font()
 
 def human_size(number):
     if number is None or number < 0:
-        return "—"
+        return "N/A"
     value = float(number)
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if value < 1024 or unit == "TB":
             return f"{value:.1f} {unit}"
         value /= 1024
-    return "—"
+    return "N/A"
 
 
 def validate_youtube_url(url):
@@ -334,13 +346,13 @@ class YouTubeDownloaderApp(App):
         # Download progress card.
         progress_panel = RoundedPanel(
             orientation="vertical", padding=[dp(15), dp(12), dp(15), dp(12)],
-            spacing=dp(8), size_hint_y=None, height=dp(178),
+            spacing=dp(6), size_hint_y=None, height=dp(208),
             background_color=CARD,
         )
         self.status_label = Label(
             text=fa("آماده"), color=WHITE, font_name=PERSIAN_FONT,
             font_size="13sp", halign="center", valign="middle",
-            size_hint_y=None, height=dp(39),
+            size_hint_y=None, height=dp(34),
         )
         self.status_label.bind(size=lambda instance, value: setattr(instance, "text_size", value))
         progress_panel.add_widget(self.status_label)
@@ -348,19 +360,30 @@ class YouTubeDownloaderApp(App):
         self.progress = ProgressMeter(size_hint_y=None, height=dp(11), value=0)
         progress_panel.add_widget(self.progress)
 
+        # Percentages, units and separators are Latin technical text: use Roboto.
         self.progress_label = Label(
-            text="0%  •  0 B / —", color=WHITE, font_name=PERSIAN_FONT,
+            text="0%  |  0 B / N/A", color=WHITE, font_name="Roboto",
             font_size="12sp",
-            halign="center", valign="middle", size_hint_y=None, height=dp(25),
+            halign="center", valign="middle", size_hint_y=None, height=dp(23),
         )
         progress_panel.add_widget(self.progress_label)
 
+        # Localized stage/explanation stays in the Persian font.
         self.detail_label = Label(
             text="", color=MUTED, font_name=PERSIAN_FONT, font_size="10sp",
-            halign="center", valign="middle", size_hint_y=None, height=dp(53),
+            halign="center", valign="middle", size_hint_y=None, height=dp(24),
         )
         self.detail_label.bind(size=lambda instance, value: setattr(instance, "text_size", value))
         progress_panel.add_widget(self.detail_label)
+
+        # Raw yt-dlp / FFmpeg / Java diagnostics are ASCII-sanitized and shown
+        # separately in Roboto, never passed through Persian reshaping.
+        self.technical_label = Label(
+            text="", color=MUTED, font_name="Roboto", font_size="9sp",
+            halign="left", valign="middle", size_hint_y=None, height=dp(46),
+        )
+        self.technical_label.bind(size=lambda instance, value: setattr(instance, "text_size", value))
+        progress_panel.add_widget(self.technical_label)
         root.add_widget(progress_panel)
 
         footer = BoxLayout(
@@ -405,11 +428,11 @@ class YouTubeDownloaderApp(App):
         elif self.mode == "done":
             self.reset_app()
 
-    def _set_status(self, message, detail=""):
-        # Both labels must use the same RTL shaping pipeline. Previously the
-        # detail/error label received raw Persian/Arabic text and default font.
+    def _set_status(self, message, detail="", diagnostic=""):
+        # Persian copy and technical diagnostics use separate fonts and shaping.
         self.status_label.text = fa(message)
         self.detail_label.text = fa(str(detail or ""))
+        self.technical_label.text = safe_technical_text(diagnostic) if diagnostic else ""
 
     @staticmethod
     def _extract_options():
@@ -446,7 +469,7 @@ class YouTubeDownloaderApp(App):
         self.action_button.disabled = True
         self.quality_spinner.disabled = True
         self.progress.value = 0
-        self.progress_label.text = "0%  •  0 B / —"
+        self.progress_label.text = "0%  |  0 B / N/A"
         self._set_status("در حال دریافت اطلاعات و کیفیت‌های ویدئو...")
         threading.Thread(
             target=self._inspect_worker, args=(video_url,), daemon=True
@@ -557,7 +580,11 @@ class YouTubeDownloaderApp(App):
         self.action_button.text = fa("بررسی کیفیت‌ها")
         self.action_button.disabled = False
         self.quality_spinner.disabled = True
-        self._set_status("دریافت اطلاعات ناموفق بود", message[:260])
+        self._set_status(
+            "دریافت اطلاعات ناموفق بود",
+            "مرحله: دریافت اطلاعات ویدئو",
+            message,
+        )
 
     def start_download(self):
         selected = self.format_map.get(self.quality_spinner.text)
@@ -569,7 +596,7 @@ class YouTubeDownloaderApp(App):
         self.action_button.disabled = True
         self.quality_spinner.disabled = True
         self.progress.value = 0
-        self.progress_label.text = "0%  •  0 B / —"
+        self.progress_label.text = "0%  |  0 B / N/A"
         self._set_status("دانلود در حال آماده‌سازی است...")
         self.download_thread = threading.Thread(
             target=self._download_worker, args=(dict(selected),), daemon=True
@@ -577,6 +604,7 @@ class YouTubeDownloaderApp(App):
         self.download_thread.start()
 
     def _download_worker(self, selected):
+        failure_stage = {"value": "بررسی پیش‌نیازها"}
         try:
             ffmpeg_path = shutil.which("ffmpeg")
             qjs_path = shutil.which("qjs")
@@ -628,6 +656,7 @@ class YouTubeDownloaderApp(App):
 
             def postprocessor_hook(status):
                 if status.get("status") in ("started", "processing"):
+                    failure_stage["value"] = "پردازش و ادغام صدا و تصویر"
                     Clock.schedule_once(
                         lambda dt: self._set_status(
                             "در حال پردازش نهایی و ترکیب صدا و تصویر..."
@@ -672,6 +701,7 @@ class YouTubeDownloaderApp(App):
                 if result:
                     raise RuntimeError(f"yt-dlp با کد {result} تمام شد.")
 
+            failure_stage["value"] = "دانلود و پردازش ویدئو از YouTube"
             try:
                 run_download(selected["format_selector"])
             except Exception as adaptive_error:
@@ -687,6 +717,7 @@ class YouTubeDownloaderApp(App):
                             except OSError:
                                 pass
                 progress_parts.clear()
+                failure_stage["value"] = "تلاش جایگزین دانلود و پردازش"
                 Clock.schedule_once(
                     lambda dt: self._set_status(
                         "مسیر تطبیقی ناموفق بود؛ در حال امتحان کیفیت یک‌جریانی..."
@@ -703,6 +734,7 @@ class YouTubeDownloaderApp(App):
                         f"Adaptive: {adaptive_error}; Progressive: {fallback_error}"
                     ) from fallback_error
 
+            failure_stage["value"] = "بررسی فایل خروجی نهایی"
             candidates = [
                 os.path.join(out_dir, name)
                 for name in os.listdir(out_dir)
@@ -716,14 +748,17 @@ class YouTubeDownloaderApp(App):
                 )
 
             source_path = max(candidates, key=os.path.getmtime)
+            failure_stage["value"] = "ذخیره و انتشار ویدئو در گالری"
             final_path = self._publish_to_gallery(source_path, video_id, height)
             Clock.schedule_once(
                 lambda dt, path=final_path: self._download_success(path), 0
             )
         except Exception as exc:
             detail = f"{type(exc).__name__}: {exc}"
+            stage = failure_stage["value"]
             Clock.schedule_once(
-                lambda dt, msg=detail: self._download_failed(msg), 0
+                lambda dt, msg=detail, current_stage=stage:
+                self._download_failed(current_stage, msg), 0
             )
 
     def _publish_to_gallery(self, source_path, video_id, height):
@@ -835,27 +870,34 @@ class YouTubeDownloaderApp(App):
     def _set_progress(self, percent, downloaded, total):
         self.progress.value = percent
         self.progress_label.text = (
-            f"{percent}%  •  {human_size(downloaded)} / {human_size(total)}"
+            f"{percent}%  |  {human_size(downloaded)} / {human_size(total)}"
         )
 
     def _set_progress_unknown(self, downloaded):
-        self.progress_label.text = fa(f"در حال دانلود: {human_size(downloaded)}")
+        self.progress_label.text = f"Downloading: {human_size(downloaded)}"
 
     def _download_success(self, path):
         self.progress.value = 100
-        self.progress_label.text = f"100%  •  {fa('دانلود کامل شد')}"
+        self.progress_label.text = "100%  |  Completed"
         self.mode = "done"
         self.action_button.text = fa("دانلود ویدئوی دیگر")
         self.action_button.disabled = False
         self.quality_spinner.disabled = True
-        self._set_status("دانلود با موفقیت انجام شد ✅", path)
+        self._set_status(
+            "دانلود با موفقیت انجام شد",
+            "ویدئو در پوشهٔ Movies/YouTube ذخیره شد",
+        )
 
-    def _download_failed(self, message):
+    def _download_failed(self, stage, message):
         self.mode = "download"
         self.action_button.text = fa("تلاش دوباره")
         self.action_button.disabled = False
         self.quality_spinner.disabled = False
-        self._set_status("دانلود ناموفق بود", message[:260])
+        self._set_status(
+            "دانلود ناموفق بود",
+            f"مرحلهٔ ناموفق: {stage}",
+            message,
+        )
 
     def reset_app(self):
         self.mode = "inspect"
@@ -870,7 +912,7 @@ class YouTubeDownloaderApp(App):
         self.quality_spinner.text = fa("ابتدا لینک را بررسی کن")
         self.quality_spinner.disabled = True
         self.progress.value = 0
-        self.progress_label.text = "0%  •  0 B / —"
+        self.progress_label.text = "0%  |  0 B / N/A"
         self.action_button.text = fa("بررسی کیفیت‌ها")
         self.action_button.disabled = False
         self._set_status("آماده")
