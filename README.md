@@ -1,63 +1,84 @@
 # YouTube Downloader for Android
 
-An Android video downloader built with **Python and Kivy**, designed to retrieve available YouTube video formats, download the selected quality, and save the result to the device's gallery.
+A standalone Kivy/Buildozer Android downloader with a dark YouTube-inspired interface. This release adds adaptive YouTube downloads: it fetches separate video/audio streams when required and merges them locally with FFmpeg.
 
 ## Features
 
-- **YouTube URL Input:** Enter a YouTube video URL.
-- **Quality Selection:** Retrieve and display available video formats and resolutions.
-- **Download Progress:** Track download progress with percentage and downloaded data.
-- **JavaScript Runtime Support:** Integrates QuickJS-NG and `yt-dlp-ejs` to support YouTube's JavaScript-dependent extraction mechanisms.
-- **FFmpeg Integration:** Supports merging separate audio and video streams when required.
-- **Fallback Format Selection:** Attempts to use a compatible single-file format when separate streams cannot be used.
-- **Gallery Integration:** Save downloaded videos to the Android gallery using Android MediaStore APIs.
+- YouTube watch, Shorts, live, and `youtu.be` video URLs
+- Quality discovery and selection with yt-dlp
+- Bundled EJS challenge scripts (`yt-dlp-ejs`)
+- QuickJS-NG JavaScript runtime compiled for Android arm64
+- FFmpeg Android executable packaged inside the APK for adaptive-stream merging
+- Live download percentage and transferred-size reporting
+- Retry handling for transient network and fragment failures
+- Non-blocking downloads on a worker thread
+- Android MediaStore publishing to `Movies/YouTube`
+- Java NIO file transfer, carried over from the stable Aparat Downloader implementation
 
-## Tech Stack
+## Why QuickJS and FFmpeg?
 
-| Technology | Purpose |
-|---|---|
-| Python | Core application logic |
-| Kivy | Android application UI |
-| yt-dlp | Video information extraction and downloading |
-| yt-dlp-ejs | YouTube JavaScript extraction support |
-| QuickJS-NG | JavaScript runtime |
-| FFmpeg | Audio/video processing and merging |
-| Buildozer | Android application packaging |
-| python-for-android | Python-to-Android build toolchain |
-| PyJNIus | Android Java API integration |
+YouTube commonly serves high-resolution video and audio as separate streams. FFmpeg merges them without re-encoding. Recent yt-dlp releases also require EJS challenge scripts and a supported JavaScript runtime for full YouTube extraction. The APK therefore includes `yt-dlp-ejs==0.9.0`, QuickJS-NG, and the python-for-android FFmpeg recipe.
 
-## Project Structure
+`build_android.sh` first runs Buildozer to install the Android toolchain and build FFmpeg, cross-compiles QuickJS-NG `v0.17.0` for `arm64-v8a`, places its executable in python-for-android's native executable collection, and runs Buildozer again. It verifies that both `libqjsbin.so` and `libffmpegbin.so` are present in the final APK.
 
-The project includes the application source code, Android build configuration, build scripts, and supporting recipes required by the Android build process.
+## Limitations
 
-## Build Instructions
+The app tries yt-dlp automatic client selection first, then may retry public `android_vr`, `web_safari`, and `tv` clients when the available formats are limited. This can expose alternate endpoints, including HLS, but cannot guarantee every URL. YouTube is gradually requiring PO Tokens for some clients and streams. This project does not bundle a PO Token provider service, browser-cookie import, or account login, so some formats and sign-in-gated videos may remain unavailable. Private, deleted, members-only, geo-restricted, certain live streams, and DRM-protected content may not be downloadable. The app does not bypass DRM or access controls.
 
-The project is intended to be built on macOS using the provided build script.
+Streams are merged without re-encoding to preserve their original quality. Depending on codec compatibility, the merged output may be MKV rather than MP4. Use a compatible Android video player if the device gallery cannot play MKV.
 
-Install the required system dependencies and Python build tools according to the project's build configuration.
+Use the app only for videos you own or are authorized to download, and in accordance with the relevant service's terms.
 
-Then run:
+## Build on macOS (Apple Silicon)
+
+### Prerequisites
+
+- macOS and Xcode Command Line Tools
+- Python 3.14 (for the current python-for-Android `develop` branch)
+- Java 17
+- Buildozer 1.6.0
+- Git and CMake
+- Several GB of free disk space for Android SDK/NDK and native builds
+
+Install system tools:
+
+```bash
+xcode-select --install
+brew install git cmake autoconf automake libtool pkg-config
+brew install openjdk@17
+```
+
+Create the build environment:
+
+```bash
+cd YouTube_Downloader_Project
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip setuptools wheel
+python -m pip install buildozer==1.6.0 legacy-cgi setuptools Cython==0.29.34
+```
+
+Build the complete APK:
 
 ```bash
 ./build_android.sh
 ```
 
-The generated Android package should be available in the `bin/` directory after a successful build.
+The script performs the initial Buildozer build, cross-compiles QuickJS-NG for Android arm64 using the NDK installed by Buildozer, packages the native runtime, and rebuilds/verifies the final APK. Java 17 is enabled only in that terminal session; it does not edit shell startup files.
 
-## Compatibility and Limitations
+The APK is written to `bin/`. Only `arm64-v8a` is targeted; the minimum Android API is 24.
 
-YouTube frequently changes its video delivery and extraction mechanisms. Therefore, not every video or quality is guaranteed to be available.
+## Project layout
 
-Some videos may require additional authentication or verification, and certain formats may not be downloadable.
+```text
+YouTube_Downloader_Project/
+├── main.py
+├── buildozer.spec
+├── requirements.txt
+├── build_android.sh
+├── README_FA.md
+├── README.md
+└── .gitignore
+```
 
-## Project Status
-
-**Under Development**
-
-Build and device testing are still pending. Features and compatibility claims should be updated as they are successfully tested.
-
-## Disclaimer
-
-This project is intended for educational purposes and for downloading content that you own or are authorized to download.
-
-Users are responsible for complying with applicable copyright laws and YouTube's terms of service.
+Buildozer's `.buildozer/` folder and native binaries are generated during the build and are intentionally excluded from the source ZIP.
