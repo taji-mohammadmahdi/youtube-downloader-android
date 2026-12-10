@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build files
+.buildozer/
+bin/
+build/
+dist/
+*.apk
+*.aab
+
+# macOS
+.DS_Store
+
+# Secrets and signing keys
+.env
+*.jks
+*.keystore
+
+# Logs
+*.log
