@@ -886,7 +886,7 @@ class YouTubeDownloaderApp(App):
         self.quality_spinner.disabled = True
         self._set_status(
             "دانلود با موفقیت انجام شد",
-            "ویدئو در پوشهٔ Movies/YouTube ذخیره شد",
+            "ویدئو با موفقیت در گالری ذخیره شد",
         )
 
     def _download_failed(self, stage, message):
