@@ -340,8 +340,11 @@ class YouTubeDownloaderApp(App):
         progress_panel.add_widget(self.progress_label)
 
         self.detail_label = Label(
-            text="", color=MUTED, font_size="10sp",
-            halign="center", valign="middle", size_hint_y=None, height=dp(26),
+        text="", color=MUTED,
+        font_name=PERSIAN_FONT,
+        font_size="10sp",
+        halign="center", valign="middle",
+        size_hint_y=None, height=dp(42),
         )
         self.detail_label.bind(size=lambda instance, value: setattr(instance, "text_size", value))
         progress_panel.add_widget(self.detail_label)
