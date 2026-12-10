@@ -17,7 +17,7 @@ from kivy.uix.label import Label
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
-from kivy.graphics import Color, Ellipse, RoundedRectangle
+from kivy.graphics import Color, Ellipse, RoundedRectangle, Triangle
 from kivy.core.window import Window
 
 
@@ -241,13 +241,28 @@ class YouTubeDownloaderApp(App):
         # Brand header.
         header = BoxLayout(orientation="horizontal", spacing=dp(13),
                            size_hint_y=None, height=dp(65))
-        mark = Label(text="▶", color=WHITE, bold=True, font_size="25sp",
-                     size_hint_x=None, width=dp(56))
+        # Draw the play symbol as vector geometry. This avoids missing-glyph
+        # boxes on Android devices whose default font lacks the ▶ character.
+        mark = Widget(size_hint_x=None, width=dp(56))
         with mark.canvas.before:
             Color(*RED)
             mark_circle = Ellipse(pos=mark.pos, size=mark.size)
-        mark.bind(pos=lambda widget, value: setattr(mark_circle, "pos", value),
-                  size=lambda widget, value: setattr(mark_circle, "size", value))
+        with mark.canvas:
+            Color(*WHITE)
+            mark_triangle = Triangle(points=[0, 0, 0, 0, 0, 0])
+
+        def update_mark(*_):
+            mark_circle.pos = mark.pos
+            mark_circle.size = mark.size
+            cx, cy = mark.center
+            mark_triangle.points = [
+                cx - dp(6), cy - dp(11),
+                cx - dp(6), cy + dp(11),
+                cx + dp(11), cy,
+            ]
+
+        mark.bind(pos=update_mark, size=update_mark)
+        update_mark()
         header.add_widget(mark)
 
         brand_text = BoxLayout(orientation="vertical", spacing=dp(2))
@@ -319,7 +334,7 @@ class YouTubeDownloaderApp(App):
         # Download progress card.
         progress_panel = RoundedPanel(
             orientation="vertical", padding=[dp(15), dp(12), dp(15), dp(12)],
-            spacing=dp(9), size_hint_y=None, height=dp(151),
+            spacing=dp(8), size_hint_y=None, height=dp(178),
             background_color=CARD,
         )
         self.status_label = Label(
@@ -334,27 +349,35 @@ class YouTubeDownloaderApp(App):
         progress_panel.add_widget(self.progress)
 
         self.progress_label = Label(
-            text="0%  •  0 B / —", color=WHITE, font_size="12sp",
+            text="0%  •  0 B / —", color=WHITE, font_name=PERSIAN_FONT,
+            font_size="12sp",
             halign="center", valign="middle", size_hint_y=None, height=dp(25),
         )
         progress_panel.add_widget(self.progress_label)
 
         self.detail_label = Label(
-        text="", color=MUTED,
-        font_name=PERSIAN_FONT,
-        font_size="10sp",
-        halign="center", valign="middle",
-        size_hint_y=None, height=dp(42),
+            text="", color=MUTED, font_name=PERSIAN_FONT, font_size="10sp",
+            halign="center", valign="middle", size_hint_y=None, height=dp(53),
         )
         self.detail_label.bind(size=lambda instance, value: setattr(instance, "text_size", value))
         progress_panel.add_widget(self.detail_label)
         root.add_widget(progress_panel)
 
-        root.add_widget(Label(
-            text=fa("پس از دانلود و ترکیب، ویدئو در پوشه Movies/YouTube ذخیره می‌شود"),
+        footer = BoxLayout(
+            orientation="vertical", spacing=dp(0),
+            size_hint_y=None, height=dp(37),
+        )
+        footer.add_widget(Label(
+            text=fa("پس از دانلود و ترکیب، ویدئو در پوشهٔ زیر ذخیره می‌شود"),
             color=MUTED, font_name=PERSIAN_FONT, font_size="10sp",
-            halign="center", valign="middle", size_hint_y=None, height=dp(32),
+            halign="center", valign="middle",
         ))
+        # Keep the Latin folder path in a Latin-capable font.
+        footer.add_widget(Label(
+            text="Movies/YouTube", color=MUTED, font_name="Roboto",
+            font_size="9sp", halign="center", valign="middle",
+        ))
+        root.add_widget(footer)
         return root
 
     def _update_root_bg(self, *_):
@@ -383,8 +406,10 @@ class YouTubeDownloaderApp(App):
             self.reset_app()
 
     def _set_status(self, message, detail=""):
+        # Both labels must use the same RTL shaping pipeline. Previously the
+        # detail/error label received raw Persian/Arabic text and default font.
         self.status_label.text = fa(message)
-        self.detail_label.text = str(detail or "")
+        self.detail_label.text = fa(str(detail or ""))
 
     @staticmethod
     def _extract_options():
@@ -814,11 +839,11 @@ class YouTubeDownloaderApp(App):
         )
 
     def _set_progress_unknown(self, downloaded):
-        self.progress_label.text = f"در حال دانلود: {human_size(downloaded)}"
+        self.progress_label.text = fa(f"در حال دانلود: {human_size(downloaded)}")
 
     def _download_success(self, path):
         self.progress.value = 100
-        self.progress_label.text = "100%  •  دانلود کامل شد"
+        self.progress_label.text = f"100%  •  {fa('دانلود کامل شد')}"
         self.mode = "done"
         self.action_button.text = fa("دانلود ویدئوی دیگر")
         self.action_button.disabled = False
