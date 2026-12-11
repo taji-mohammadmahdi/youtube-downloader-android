@@ -22,6 +22,10 @@ command -v buildozer >/dev/null 2>&1 || fail "Buildozer پیدا نشد. محی�
 command -v git >/dev/null 2>&1 || fail "Git نصب نیست. روی مک اجرا کن: brew install git"
 command -v cmake >/dev/null 2>&1 || fail "CMake نصب نیست. روی مک اجرا کن: brew install cmake"
 
+REQUIREMENTS_LINE="$(grep -E '^[[:space:]]*requirements[[:space:]]*=' "$ROOT/buildozer.spec" | tail -n 1 || true)"
+[[ "$REQUIREMENTS_LINE" == *"ffmpeg"* ]] || fail "Recipe مربوط به ffmpeg در buildozer.spec فعال نیست."
+[[ "$REQUIREMENTS_LINE" == *"av_codecs"* ]] || fail "برای خروجی MP3 باید av_codecs به requirements در buildozer.spec اضافه شود."
+
 if [[ "$(uname -s)" != "Darwin" ]]; then
   fail "این اسکریپت برای macOS نوشته شده است."
 fi
@@ -103,8 +107,9 @@ for destination in \
 done
 [[ "$copied" -gt 0 ]] || fail "مسیر native libraryهای python-for-android پیدا نشد."
 
-# p4a's FFmpeg recipe builds ffprobe too, but currently exports only ffmpeg.
 # Export ffprobe as an optional native command when the build artifact exists.
+# The MP3 conversion path uses FFmpeg's libshine encoder directly and does not
+# depend on ffprobe; keep this optional export for other diagnostic workflows.
 FFPROBE_BIN="$(find "$STORAGE/build/other_builds" -type f -name ffprobe -perm -111 -print -quit 2>/dev/null || true)"
 if [[ -n "$FFPROBE_BIN" ]]; then
   for destination in \

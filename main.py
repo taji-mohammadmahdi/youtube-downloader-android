@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import subprocess
 import threading
 from urllib.parse import urlparse
 
@@ -181,6 +182,29 @@ def available_quality_options(info):
     return options
 
 
+def available_audio_quality_options(info):
+    """Return MP3 bitrate presets when the extracted formats contain audio."""
+    all_formats = info.get("formats") or []
+    has_audio = any(
+        item.get("acodec") not in (None, "none")
+        for item in all_formats
+    )
+    if not has_audio:
+        return []
+
+    # These are target MP3 bitrates. A higher target cannot improve audio
+    # quality beyond the bitrate/quality of YouTube's source stream.
+    return [
+        {
+            "kind": "audio",
+            "label": f"MP3  |  {bitrate} kbps",
+            "format_selector": "bestaudio/best",
+            "bitrate": bitrate,
+        }
+        for bitrate in (128, 192, 320)
+    ]
+
+
 class RoundedPanel(BoxLayout):
     background_color = ListProperty(CARD)
 
@@ -232,6 +256,7 @@ class YouTubeDownloaderApp(App):
     def build(self):
         Window.clearcolor = BG
         self.mode = "inspect"
+        self.output_mode = "video"
         self.video_info = None
         self.format_map = {}
         self.download_thread = None
@@ -313,21 +338,37 @@ class YouTubeDownloaderApp(App):
         input_panel.add_widget(self.url_input)
         root.add_widget(input_panel)
 
-        # Quality selector.
+        # Output type and quality selectors.
         quality_panel = RoundedPanel(
             orientation="vertical", padding=[dp(14), dp(8), dp(14), dp(10)],
-            spacing=dp(6), size_hint_y=None, height=dp(86),
+            spacing=dp(4), size_hint_y=None, height=dp(146),
             background_color=CARD,
         )
         quality_panel.add_widget(Label(
+            text=fa("نوع خروجی"), color=MUTED,
+            font_name=PERSIAN_FONT, font_size="11sp",
+            halign="right", valign="middle", size_hint_y=None, height=dp(18),
+        ))
+        self.output_spinner = Spinner(
+            text="Video",
+            values=("Video", "MP3 only"),
+            size_hint_y=None, height=dp(36), disabled=False,
+            font_name="Roboto", font_size="13sp",
+            color=WHITE, background_normal="", background_down="",
+            background_color=CARD_ALT,
+        )
+        self.output_spinner.bind(text=self.on_output_mode_change)
+        quality_panel.add_widget(self.output_spinner)
+
+        quality_panel.add_widget(Label(
             text=fa("کیفیت دانلود"), color=MUTED,
-            font_name=PERSIAN_FONT, font_size="12sp",
-            halign="right", valign="middle", size_hint_y=None, height=dp(22),
+            font_name=PERSIAN_FONT, font_size="11sp",
+            halign="right", valign="middle", size_hint_y=None, height=dp(18),
         ))
         self.quality_spinner = Spinner(
             text=fa("ابتدا لینک را بررسی کن"), values=(),
-            size_hint_y=None, height=dp(43), disabled=True,
-            font_name=PERSIAN_FONT, font_size="14sp",
+            size_hint_y=None, height=dp(40), disabled=True,
+            font_name=PERSIAN_FONT, font_size="13sp",
             color=WHITE, background_normal="", background_down="",
             background_color=CARD_ALT,
         )
@@ -390,22 +431,43 @@ class YouTubeDownloaderApp(App):
             orientation="vertical", spacing=dp(0),
             size_hint_y=None, height=dp(37),
         )
-        footer.add_widget(Label(
+        self.footer_detail_label = Label(
             text=fa("پس از دانلود و ترکیب، ویدئو در پوشهٔ زیر ذخیره می‌شود"),
             color=MUTED, font_name=PERSIAN_FONT, font_size="10sp",
             halign="center", valign="middle",
-        ))
+        )
+        footer.add_widget(self.footer_detail_label)
         # Keep the Latin folder path in a Latin-capable font.
-        footer.add_widget(Label(
+        self.footer_path_label = Label(
             text="Movies/YouTube", color=MUTED, font_name="Roboto",
             font_size="9sp", halign="center", valign="middle",
-        ))
+        )
+        footer.add_widget(self.footer_path_label)
         root.add_widget(footer)
         return root
 
     def _update_root_bg(self, *_):
         self._root_bg.pos = self.root_layout.pos
         self._root_bg.size = self.root_layout.size
+
+    def on_output_mode_change(self, _spinner, selected_text):
+        self.output_mode = "mp3" if selected_text == "MP3 only" else "video"
+        self.format_map = {}
+        self.quality_spinner.values = ()
+        self.quality_spinner.text = fa("ابتدا لینک را بررسی کن")
+        self.quality_spinner.font_name = PERSIAN_FONT
+        self.quality_spinner.disabled = True
+
+        if self.output_mode == "mp3":
+            self.action_button.text = fa("بررسی کیفیت صوتی")
+            self.footer_detail_label.text = fa("فایل MP3 در پوشهٔ موسیقی ذخیره می‌شود")
+            self.footer_path_label.text = "Music/YouTube"
+        else:
+            self.action_button.text = fa("بررسی کیفیت‌ها")
+            self.footer_detail_label.text = fa(
+                "پس از دانلود و ترکیب، ویدئو در پوشهٔ زیر ذخیره می‌شود"
+            )
+            self.footer_path_label.text = "Movies/YouTube"
 
     def on_start(self):
         # Android 9 and earlier require the legacy storage permission for MediaStore.
@@ -467,10 +529,14 @@ class YouTubeDownloaderApp(App):
         self.active_video_url = video_url
         self.mode = "busy_inspect"
         self.action_button.disabled = True
+        self.output_spinner.disabled = True
         self.quality_spinner.disabled = True
         self.progress.value = 0
         self.progress_label.text = "0%  |  0 B / N/A"
-        self._set_status("در حال دریافت اطلاعات و کیفیت‌های ویدئو...")
+        if self.output_mode == "mp3":
+            self._set_status("در حال دریافت اطلاعات و کیفیت‌های صوتی...")
+        else:
+            self._set_status("در حال دریافت اطلاعات و کیفیت‌های ویدئو...")
         threading.Thread(
             target=self._inspect_worker, args=(video_url,), daemon=True
         ).start()
@@ -517,28 +583,39 @@ class YouTubeDownloaderApp(App):
                             raise RuntimeError("این لینک شامل ویدئوی قابل دریافت نیست.")
                         info = entries[0]
 
-                    formats = available_quality_options(info)
-                    max_height = max((item["height"] for item in formats), default=0)
-                    score = (max_height, len(formats))
+                    if self.output_mode == "mp3":
+                        formats = available_audio_quality_options(info)
+                        # Audio options are fixed target MP3 bitrates; any audio
+                        # stream is sufficient for the selected conversion path.
+                        score = (1 if formats else 0, len(formats))
+                        ready_enough = bool(formats)
+                    else:
+                        formats = available_quality_options(info)
+                        max_height = max((item["height"] for item in formats), default=0)
+                        score = (max_height, len(formats))
+                        ready_enough = max_height >= 1080
+
                     if score > best_score:
                         best_info = info
                         best_formats = formats
                         best_args = extractor_args
                         best_score = score
 
-                    # Stop when a common full-HD result is already available.
-                    # If not, continue through alternate public clients; they can
-                    # expose HLS or other formats when one endpoint is restricted.
-                    if max_height >= 1080:
+                    # Stop when a common full-HD result is available for video,
+                    # or audio streams are available for an MP3-only request.
+                    if ready_enough:
                         break
                 except Exception as client_error:
                     errors.append(f"{client_name}: {client_error}")
 
             if best_info is None or not best_formats:
                 details = " | ".join(errors[-3:])
+                if self.output_mode == "mp3":
+                    reason = "هیچ جریان صوتی قابل دانلودی پیدا نشد. "
+                else:
+                    reason = "هیچ جریان ویدئویی قابل دانلودی پیدا نشد. "
                 raise RuntimeError(
-                    "هیچ جریان ویدئویی قابل دانلودی پیدا نشد. "
-                    "ممکن است ویدئو خصوصی، نیازمند ورود، محدود به منطقه/سن، "
+                    reason + "ممکن است ویدئو خصوصی، نیازمند ورود، محدود به منطقه/سن، "
                     "یا دارای DRM باشد. " + details
                 )
 
@@ -567,22 +644,36 @@ class YouTubeDownloaderApp(App):
         self.quality_spinner.font_name = "Roboto"
         self.quality_spinner.text = labels[0]
         self.quality_spinner.disabled = False
-        self.action_button.text = fa("دانلود با کیفیت انتخابی")
+        self.output_spinner.disabled = True
+        if self.output_mode == "mp3":
+            self.action_button.text = fa("استخراج MP3")
+        else:
+            self.action_button.text = fa("دانلود با کیفیت انتخابی")
         self.action_button.disabled = False
         self.mode = "download"
         title = info.get("title") or "ویدئو"
-        self._set_status(
-            f"ویدئو آماده است: {title}\nکیفیت‌های قابل انتخاب: {len(formats)}"
-        )
+        if self.output_mode == "mp3":
+            self._set_status(
+                f"صدا آمادهٔ تبدیل است: {title}\nبیت‌ریت خروجی MP3 را انتخاب کن."
+            )
+        else:
+            self._set_status(
+                f"ویدئو آماده است: {title}\nکیفیت‌های قابل انتخاب: {len(formats)}"
+            )
 
     def _inspect_failed(self, message):
         self.mode = "inspect"
-        self.action_button.text = fa("بررسی کیفیت‌ها")
+        self.output_spinner.disabled = False
+        self.action_button.text = (
+            fa("بررسی کیفیت صوتی") if self.output_mode == "mp3"
+            else fa("بررسی کیفیت‌ها")
+        )
         self.action_button.disabled = False
         self.quality_spinner.disabled = True
         self._set_status(
             "دریافت اطلاعات ناموفق بود",
-            "مرحله: دریافت اطلاعات ویدئو",
+            ("مرحله: دریافت اطلاعات و کیفیت صوتی" if self.output_mode == "mp3"
+             else "مرحله: دریافت اطلاعات ویدئو"),
             message,
         )
 
@@ -594,10 +685,14 @@ class YouTubeDownloaderApp(App):
 
         self.mode = "busy_download"
         self.action_button.disabled = True
+        self.output_spinner.disabled = True
         self.quality_spinner.disabled = True
         self.progress.value = 0
         self.progress_label.text = "0%  |  0 B / N/A"
-        self._set_status("دانلود در حال آماده‌سازی است...")
+        if selected.get("kind") == "audio":
+            self._set_status("دانلود صدا و آماده‌سازی فایل MP3...")
+        else:
+            self._set_status("دانلود ویدئو در حال آماده‌سازی است...")
         self.download_thread = threading.Thread(
             target=self._download_worker, args=(dict(selected),), daemon=True
         )
@@ -609,13 +704,19 @@ class YouTubeDownloaderApp(App):
             ffmpeg_path = shutil.which("ffmpeg")
             qjs_path = shutil.which("qjs")
             if not ffmpeg_path:
-                raise RuntimeError("FFmpeg پیدا نشد؛ امکان ترکیب صدا و تصویر وجود ندارد.")
+                raise RuntimeError("FFmpeg پیدا نشد؛ امکان پردازش رسانه وجود ندارد.")
             if not qjs_path:
                 raise RuntimeError("موتور JavaScript داخلی (qjs) پیدا نشد.")
 
+            is_audio = selected.get("kind") == "audio"
             video_id = self.current_download_id or "youtube_video"
             height = selected.get("height") or "source"
-            output_prefix = f"YouTube_{video_id}_{height}p"
+            if is_audio:
+                bitrate = int(selected["bitrate"])
+                output_prefix = f"YouTube_{video_id}_{bitrate}kbps"
+            else:
+                bitrate = None
+                output_prefix = f"YouTube_{video_id}_{height}p"
             out_dir = self.user_data_dir
             os.makedirs(out_dir, exist_ok=True)
             output_template = os.path.join(out_dir, output_prefix + ".%(ext)s")
@@ -656,11 +757,14 @@ class YouTubeDownloaderApp(App):
 
             def postprocessor_hook(status):
                 if status.get("status") in ("started", "processing"):
-                    failure_stage["value"] = "پردازش و ادغام صدا و تصویر"
+                    if is_audio:
+                        failure_stage["value"] = "تبدیل صدای ویدئو به MP3"
+                        status_text = "در حال تبدیل صدا به فایل MP3..."
+                    else:
+                        failure_stage["value"] = "پردازش و ادغام صدا و تصویر"
+                        status_text = "در حال پردازش نهایی و ترکیب صدا و تصویر..."
                     Clock.schedule_once(
-                        lambda dt: self._set_status(
-                            "در حال پردازش نهایی و ترکیب صدا و تصویر..."
-                        ), 0
+                        lambda dt, msg=status_text: self._set_status(msg), 0
                     )
                     Clock.schedule_once(
                         lambda dt: self._set_progress(98, 0, 0), 0
@@ -701,10 +805,17 @@ class YouTubeDownloaderApp(App):
                 if result:
                     raise RuntimeError(f"yt-dlp با کد {result} تمام شد.")
 
-            failure_stage["value"] = "دانلود و پردازش ویدئو از YouTube"
+            failure_stage["value"] = (
+                "دریافت و تبدیل صدای YouTube به MP3" if is_audio
+                else "دانلود و پردازش ویدئو از YouTube"
+            )
             try:
                 run_download(selected["format_selector"])
             except Exception as adaptive_error:
+                if is_audio:
+                    raise RuntimeError(
+                        f"دریافت یا تبدیل صدای ویدئو به MP3 ناموفق بود: {adaptive_error}"
+                    ) from adaptive_error
                 # A few YouTube videos expose adaptive URLs that later fail on
                 # the media server. Retry once with a single-file progressive
                 # format, which can still work without a merge operation.
@@ -743,15 +854,73 @@ class YouTubeDownloaderApp(App):
                 and not name.endswith((".part", ".ytdl"))
             ]
             if not candidates:
-                raise RuntimeError(
-                    "دانلود تمام شد اما فایل خروجی پیدا نشد؛ احتمالاً ادغام FFmpeg ناموفق بود."
-                )
+                if is_audio:
+                    reason = "دانلود صدا تمام شد اما فایل MP3 ساخته نشد؛ تبدیل FFmpeg ناموفق بود."
+                else:
+                    reason = "دانلود تمام شد اما فایل خروجی پیدا نشد؛ احتمالاً ادغام FFmpeg ناموفق بود."
+                raise RuntimeError(reason)
 
             source_path = max(candidates, key=os.path.getmtime)
-            failure_stage["value"] = "ذخیره و انتشار ویدئو در گالری"
-            final_path = self._publish_to_gallery(source_path, video_id, height)
+            if is_audio:
+                mp3_path = os.path.join(out_dir, output_prefix + ".mp3")
+                if os.path.abspath(source_path) != os.path.abspath(mp3_path):
+                    failure_stage["value"] = "بررسی کُدگذار MP3 در FFmpeg"
+                    encoder_check = subprocess.run(
+                        [ffmpeg_path, "-hide_banner", "-encoders"],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        errors="replace",
+                        check=False,
+                    )
+                    encoder_listing = encoder_check.stdout + "\n" + encoder_check.stderr
+                    if encoder_check.returncode != 0 or not re.search(r"\blibshine\b", encoder_listing):
+                        raise RuntimeError(
+                            "کُدگذار libshine در FFmpeg فعال نیست؛ باید av_codecs در buildozer.spec ساخته شود."
+                        )
+
+                    failure_stage["value"] = "تبدیل صدای دانلودشده به MP3"
+                    Clock.schedule_once(
+                        lambda dt: self._set_status("در حال تبدیل صدا به فایل MP3..."), 0
+                    )
+                    Clock.schedule_once(
+                        lambda dt: self._set_progress(98, 0, 0), 0
+                    )
+                    if os.path.exists(mp3_path):
+                        os.remove(mp3_path)
+                    conversion = subprocess.run(
+                        [
+                            ffmpeg_path,
+                            "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                            "-i", source_path,
+                            "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "44100",
+                            "-c:a", "libshine", "-b:a", f"{bitrate}k",
+                            mp3_path,
+                        ],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        errors="replace",
+                        check=False,
+                    )
+                    if conversion.returncode != 0:
+                        details = safe_technical_text(conversion.stderr or conversion.stdout, 420)
+                        raise RuntimeError(
+                            f"FFmpeg MP3 conversion failed ({conversion.returncode}): {details}"
+                        )
+                    if not os.path.isfile(mp3_path) or os.path.getsize(mp3_path) == 0:
+                        raise RuntimeError("FFmpeg finished but did not create a valid MP3 file")
+                    os.remove(source_path)
+                    source_path = mp3_path
+
+                failure_stage["value"] = "ذخیره و انتشار فایل MP3 در کتابخانهٔ موسیقی"
+                final_path = self._publish_to_music(source_path, video_id, bitrate)
+            else:
+                failure_stage["value"] = "ذخیره و انتشار ویدئو در گالری"
+                final_path = self._publish_to_gallery(source_path, video_id, height)
             Clock.schedule_once(
-                lambda dt, path=final_path: self._download_success(path), 0
+                lambda dt, path=final_path, audio=is_audio:
+                self._download_success(path, audio), 0
             )
         except Exception as exc:
             detail = f"{type(exc).__name__}: {exc}"
@@ -868,6 +1037,104 @@ class YouTubeDownloaderApp(App):
         os.remove(source_path)
         return f"Gallery: Movies/YouTube/{filename}"
 
+    def _publish_to_music(self, source_path, video_id, bitrate):
+        """Copy an MP3 into Android MediaStore under Music/YouTube."""
+        from jnius import autoclass
+
+        PythonActivity = autoclass("org.kivy.android.PythonActivity")
+        ContentValues = autoclass("android.content.ContentValues")
+        JavaBoolean = autoclass("java.lang.Boolean")
+        MediaStoreAudioMedia = autoclass("android.provider.MediaStore$Audio$Media")
+        FileInputStream = autoclass("java.io.FileInputStream")
+        Channels = autoclass("java.nio.channels.Channels")
+        BuildVersion = autoclass("android.os.Build$VERSION")
+
+        activity = PythonActivity.mActivity
+        resolver = activity.getContentResolver()
+        filename = f"YouTube_{video_id}_{bitrate}kbps.mp3"
+
+        values = ContentValues()
+        values.put("_display_name", filename)
+        values.put("mime_type", "audio/mpeg")
+        if BuildVersion.SDK_INT >= 29:
+            values.put("relative_path", "Music/YouTube")
+            values.put("is_pending", JavaBoolean(True))
+        else:
+            Environment = autoclass("android.os.Environment")
+            JavaFile = autoclass("java.io.File")
+            music_dir = Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_MUSIC
+            )
+            youtube_dir = JavaFile(music_dir, "YouTube")
+            if not youtube_dir.exists() and not youtube_dir.mkdirs():
+                raise RuntimeError("Could not create Music/YouTube folder")
+            values.put(
+                "_data",
+                os.path.join(str(youtube_dir.getAbsolutePath()), filename),
+            )
+
+        uri = resolver.insert(MediaStoreAudioMedia.EXTERNAL_CONTENT_URI, values)
+        if uri is None:
+            raise RuntimeError("MediaStore audio insert returned null")
+
+        input_stream = None
+        output_stream = None
+        output_channel = None
+        try:
+            input_stream = FileInputStream(source_path)
+            output_stream = resolver.openOutputStream(uri)
+            if output_stream is None:
+                raise RuntimeError("ContentResolver returned no audio output stream")
+
+            input_channel = input_stream.getChannel()
+            output_channel = Channels.newChannel(output_stream)
+            file_size = input_channel.size()
+            position = 0
+
+            while position < file_size:
+                chunk_size = min(8 * 1024 * 1024, file_size - position)
+                transferred = input_channel.transferTo(
+                    position, chunk_size, output_channel
+                )
+                if transferred <= 0:
+                    raise RuntimeError(
+                        f"Music copy stopped at {position} of {file_size} bytes"
+                    )
+                position += transferred
+
+            output_stream.flush()
+            output_channel.close()
+            output_channel = None
+
+            if BuildVersion.SDK_INT >= 29:
+                published = ContentValues()
+                published.put("is_pending", JavaBoolean(False))
+                updated = resolver.update(uri, published, None, None)
+                if updated <= 0:
+                    raise RuntimeError("MediaStore could not publish the MP3 file")
+        except Exception:
+            try:
+                resolver.delete(uri, None, None)
+            except Exception:
+                pass
+            raise
+        finally:
+            if output_channel is not None:
+                try:
+                    output_channel.close()
+                except Exception:
+                    pass
+            if output_stream is not None:
+                try:
+                    output_stream.close()
+                except Exception:
+                    pass
+            if input_stream is not None:
+                input_stream.close()
+
+        os.remove(source_path)
+        return f"Music: Music/YouTube/{filename}"
+
     def _set_progress(self, percent, downloaded, total):
         self.progress.value = percent
         self.progress_label.text = (
@@ -877,17 +1144,24 @@ class YouTubeDownloaderApp(App):
     def _set_progress_unknown(self, downloaded):
         self.progress_label.text = f"Downloading: {human_size(downloaded)}"
 
-    def _download_success(self, path):
+    def _download_success(self, path, is_audio=False):
         self.progress.value = 100
         self.progress_label.text = "100%  |  Completed"
         self.mode = "done"
-        self.action_button.text = fa("دانلود ویدئوی دیگر")
+        self.action_button.text = fa("شروع دانلود جدید")
         self.action_button.disabled = False
+        self.output_spinner.disabled = True
         self.quality_spinner.disabled = True
-        self._set_status(
-            "دانلود با موفقیت انجام شد",
-            "ویدئو با موفقیت در گالری ذخیره شد",
-        )
+        if is_audio:
+            self._set_status(
+                "دانلود با موفقیت انجام شد",
+                "فایل MP3 با موفقیت در پوشهٔ موسیقی ذخیره شد",
+            )
+        else:
+            self._set_status(
+                "دانلود با موفقیت انجام شد",
+                "ویدئو با موفقیت در گالری ذخیره شد",
+            )
 
     def _download_failed(self, stage, message):
         self.mode = "download"
@@ -902,12 +1176,15 @@ class YouTubeDownloaderApp(App):
 
     def reset_app(self):
         self.mode = "inspect"
+        self.output_mode = "video"
         self.video_info = None
         self.format_map = {}
         self.current_download_id = None
         self.active_video_url = None
         self.active_extractor_args = None
         self.url_input.text = ""
+        self.output_spinner.disabled = False
+        self.output_spinner.text = "Video"
         self.quality_spinner.values = ()
         self.quality_spinner.font_name = PERSIAN_FONT
         self.quality_spinner.text = fa("ابتدا لینک را بررسی کن")
