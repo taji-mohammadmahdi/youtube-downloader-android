@@ -38,8 +38,42 @@ else
   fail "Java 17 پیدا نشد. نصب OpenJDK 17 لازم است."
 fi
 
+# python-for-android's FFmpeg recipe may reuse an old libavcodec.so without
+# checking whether optional encoders changed. The 1.2.5 build could therefore
+# keep an FFmpeg binary that was compiled before av_codecs/libshine was enabled.
+FFMPEG_RECIPE_CACHE="$STORAGE/build/other_builds/ffmpeg"
+
+has_libshine_encoder_config() {
+  [[ -d "$FFMPEG_RECIPE_CACHE" ]] || return 1
+  grep -RqsE '^#define[[:space:]]+CONFIG_LIBSHINE_ENCODER[[:space:]]+1([[:space:]]|$)' \
+    "$FFMPEG_RECIPE_CACHE" --include='config.h' --include='config_components.h' 2>/dev/null
+}
+
+if ! has_libshine_encoder_config; then
+  if [[ -d "$FFMPEG_RECIPE_CACHE" || -d "$STORAGE/dists" ]]; then
+    say "کش FFmpeg فاقد کُدگذار MP3 است؛ پاک‌سازی Recipeهای مرتبط برای ساخت مجدد"
+    rm -rf \
+      "$FFMPEG_RECIPE_CACHE" \
+      "$STORAGE/build/other_builds/libshine" \
+      "$STORAGE/build/other_builds/libx264" \
+      "$STORAGE/build/other_builds/libvpx" \
+      "$STORAGE/dists" \
+      "$STORAGE/build/libs_collections"
+  else
+    say "ساخت تازه است؛ FFmpeg و وابستگی‌های کُدک از ابتدا ساخته می‌شوند"
+  fi
+else
+  say "کش FFmpeg شامل کُدگذار libshine است؛ از آن استفاده می‌شود"
+  # Recreate the app distribution so the current requirements are packaged.
+  rm -rf "$STORAGE/dists" "$STORAGE/build/libs_collections"
+fi
+
 say "مرحله ۱ از ۴: ساخت اولیه با Buildozer و آماده‌سازی SDK/NDK و FFmpeg"
 buildozer -v android debug
+
+has_libshine_encoder_config \
+  || fail "FFmpeg بدون کُدگذار libshine ساخته شده است؛ پیکربندی av_codecs تأیید نشد."
+say "تأیید شد: پیکربندی FFmpeg شامل کُدگذار libshine است"
 
 say "پیدا کردن Android NDK"
 NDK="${ANDROID_NDK_HOME:-${ANDROIDNDK:-}}"

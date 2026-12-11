@@ -116,7 +116,7 @@ def validate_youtube_url(url):
         or host.endswith(".youtube-nocookie.com")
     )
     if parsed.scheme not in ("http", "https") or not allowed:
-        raise ValueError("لینک باید یک آدرس معتبر از YouTube باشد.")
+        raise ValueError("لینک باید یک نشانی معتبر از یوتیوب باشد.")
     if not parsed.path or parsed.path == "/":
         raise ValueError("لینک ویدئو معتبر نیست؛ آدرس یک ویدئو را وارد کن.")
     return parsed.geturl()
@@ -460,7 +460,7 @@ class YouTubeDownloaderApp(App):
 
         if self.output_mode == "mp3":
             self.action_button.text = fa("بررسی کیفیت صوتی")
-            self.footer_detail_label.text = fa("فایل MP3 در پوشهٔ موسیقی ذخیره می‌شود")
+            self.footer_detail_label.text = fa("فایل صوتی در پوشهٔ موسیقی ذخیره می‌شود")
             self.footer_path_label.text = "Music/YouTube"
         else:
             self.action_button.text = fa("بررسی کیفیت‌ها")
@@ -646,20 +646,17 @@ class YouTubeDownloaderApp(App):
         self.quality_spinner.disabled = False
         self.output_spinner.disabled = True
         if self.output_mode == "mp3":
-            self.action_button.text = fa("استخراج MP3")
+            self.action_button.text = fa("استخراج فایل صوتی")
         else:
             self.action_button.text = fa("دانلود با کیفیت انتخابی")
         self.action_button.disabled = False
         self.mode = "download"
-        title = info.get("title") or "ویدئو"
+        # Do not place arbitrary Latin video titles or technical acronyms in
+        # labels rendered with the Persian-only font.
         if self.output_mode == "mp3":
-            self._set_status(
-                f"صدا آمادهٔ تبدیل است: {title}\nبیت‌ریت خروجی MP3 را انتخاب کن."
-            )
+            self._set_status("صدا برای دریافت آماده است", "نرخ بیت دلخواه را انتخاب کن")
         else:
-            self._set_status(
-                f"ویدئو آماده است: {title}\nکیفیت‌های قابل انتخاب: {len(formats)}"
-            )
+            self._set_status("ویدئو برای دریافت آماده است", f"تعداد کیفیت‌های قابل انتخاب: {len(formats)}")
 
     def _inspect_failed(self, message):
         self.mode = "inspect"
@@ -690,7 +687,7 @@ class YouTubeDownloaderApp(App):
         self.progress.value = 0
         self.progress_label.text = "0%  |  0 B / N/A"
         if selected.get("kind") == "audio":
-            self._set_status("دانلود صدا و آماده‌سازی فایل MP3...")
+            self._set_status("دریافت صدا و آماده‌سازی فایل صوتی...")
         else:
             self._set_status("دانلود ویدئو در حال آماده‌سازی است...")
         self.download_thread = threading.Thread(
@@ -758,8 +755,8 @@ class YouTubeDownloaderApp(App):
             def postprocessor_hook(status):
                 if status.get("status") in ("started", "processing"):
                     if is_audio:
-                        failure_stage["value"] = "تبدیل صدای ویدئو به MP3"
-                        status_text = "در حال تبدیل صدا به فایل MP3..."
+                        failure_stage["value"] = "تبدیل صدای ویدئو به فایل صوتی"
+                        status_text = "در حال تبدیل صدا به فایل صوتی..."
                     else:
                         failure_stage["value"] = "پردازش و ادغام صدا و تصویر"
                         status_text = "در حال پردازش نهایی و ترکیب صدا و تصویر..."
@@ -767,7 +764,7 @@ class YouTubeDownloaderApp(App):
                         lambda dt, msg=status_text: self._set_status(msg), 0
                     )
                     Clock.schedule_once(
-                        lambda dt: self._set_progress(98, 0, 0), 0
+                        lambda dt: self._set_processing_progress(), 0
                     )
 
             options = {
@@ -806,8 +803,8 @@ class YouTubeDownloaderApp(App):
                     raise RuntimeError(f"yt-dlp با کد {result} تمام شد.")
 
             failure_stage["value"] = (
-                "دریافت و تبدیل صدای YouTube به MP3" if is_audio
-                else "دانلود و پردازش ویدئو از YouTube"
+                "دریافت و آماده‌سازی فایل صوتی از یوتیوب" if is_audio
+                else "دانلود و پردازش ویدئو از یوتیوب"
             )
             try:
                 run_download(selected["format_selector"])
@@ -864,7 +861,7 @@ class YouTubeDownloaderApp(App):
             if is_audio:
                 mp3_path = os.path.join(out_dir, output_prefix + ".mp3")
                 if os.path.abspath(source_path) != os.path.abspath(mp3_path):
-                    failure_stage["value"] = "بررسی کُدگذار MP3 در FFmpeg"
+                    failure_stage["value"] = "بررسی کُدگذار صوتی"
                     encoder_check = subprocess.run(
                         [ffmpeg_path, "-hide_banner", "-encoders"],
                         stdout=subprocess.PIPE,
@@ -879,12 +876,12 @@ class YouTubeDownloaderApp(App):
                             "کُدگذار libshine در FFmpeg فعال نیست؛ باید av_codecs در buildozer.spec ساخته شود."
                         )
 
-                    failure_stage["value"] = "تبدیل صدای دانلودشده به MP3"
+                    failure_stage["value"] = "تبدیل صدای دریافت‌شده به فایل صوتی"
                     Clock.schedule_once(
-                        lambda dt: self._set_status("در حال تبدیل صدا به فایل MP3..."), 0
+                        lambda dt: self._set_status("در حال تبدیل صدا به فایل صوتی..."), 0
                     )
                     Clock.schedule_once(
-                        lambda dt: self._set_progress(98, 0, 0), 0
+                        lambda dt: self._set_processing_progress(), 0
                     )
                     if os.path.exists(mp3_path):
                         os.remove(mp3_path)
@@ -913,7 +910,7 @@ class YouTubeDownloaderApp(App):
                     os.remove(source_path)
                     source_path = mp3_path
 
-                failure_stage["value"] = "ذخیره و انتشار فایل MP3 در کتابخانهٔ موسیقی"
+                failure_stage["value"] = "ذخیره و انتشار فایل صوتی در کتابخانهٔ موسیقی"
                 final_path = self._publish_to_music(source_path, video_id, bitrate)
             else:
                 failure_stage["value"] = "ذخیره و انتشار ویدئو در گالری"
@@ -1144,6 +1141,11 @@ class YouTubeDownloaderApp(App):
     def _set_progress_unknown(self, downloaded):
         self.progress_label.text = f"Downloading: {human_size(downloaded)}"
 
+    def _set_processing_progress(self):
+        """Show final media processing without implying a 0-byte download."""
+        self.progress.value = 98
+        self.progress_label.text = "98%  |  Finalizing media"
+
     def _download_success(self, path, is_audio=False):
         self.progress.value = 100
         self.progress_label.text = "100%  |  Completed"
@@ -1155,7 +1157,7 @@ class YouTubeDownloaderApp(App):
         if is_audio:
             self._set_status(
                 "دانلود با موفقیت انجام شد",
-                "فایل MP3 با موفقیت در پوشهٔ موسیقی ذخیره شد",
+                "فایل صوتی با موفقیت در پوشهٔ موسیقی ذخیره شد",
             )
         else:
             self._set_status(

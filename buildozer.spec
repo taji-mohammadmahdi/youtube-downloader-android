@@ -8,7 +8,7 @@ package.domain = org.example
 # Project source
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf,otf
-version = 1.2.5
+version = 1.2.6
 
 # Dependencies. FFmpeg and av_codecs are python-for-android native recipes (not pip packages).
 # av_codecs enables libshine for MP3 encoding. QuickJS-NG is cross-compiled by build_android.sh.
