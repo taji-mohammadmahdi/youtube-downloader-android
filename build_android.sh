@@ -41,7 +41,7 @@ fi
 # python-for-android's FFmpeg recipe may reuse an old libavcodec.so without
 # checking whether optional encoders changed. The 1.2.5 build could therefore
 # keep an FFmpeg binary that was compiled before av_codecs/libshine was enabled.
-FFMPEG_RECIPE_CACHE="$STORAGE/build/other_builds/ffmpeg"
+FFMPEG_RECIPE_CACHE="$STORAGE/build/other_builds/ffmpeg-sdl2"
 
 has_libshine_encoder_config() {
   [[ -d "$FFMPEG_RECIPE_CACHE" ]] || return 1
