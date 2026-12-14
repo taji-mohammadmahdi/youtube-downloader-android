@@ -19,7 +19,7 @@ from kivy.uix.label import Label
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
-from kivy.graphics import Color, Ellipse, Line, RoundedRectangle, Triangle
+from kivy.graphics import Color, Ellipse, RoundedRectangle, Triangle
 from kivy.core.window import Window
 
 
@@ -81,62 +81,48 @@ def safe_technical_text(value, limit=220):
 def _register_persian_font():
     """Register a Persian-capable font under the alias ``PersianUI``.
 
-    Bundled fonts win so rendering is identical on every device. If none
-    are bundled, fall back to system Noto Arabic fonts, then to Roboto.
+    Bundled Vazirmatn wins so rendering is identical on every device.
+    Falls back to system Noto Arabic, then Roboto. Any failure during
+    validation or registration is swallowed so build() never crashes.
     """
-    base = os.path.dirname(os.path.abspath(__file__))
-    bundled_pairs = [
-        (os.path.join(base, "fonts", "Vazirmatn-Regular.ttf"),
-         os.path.join(base, "fonts", "Vazirmatn-Bold.ttf")),
-        (os.path.join(base, "fonts", "Vazirmatn-Medium.ttf"), None),
-        (os.path.join(base, "fonts", "Vazirmatn.ttf"), None),
-        (os.path.join(base, "assets", "Vazirmatn-Regular.ttf"), None),
-    ]
-    system_regular = [
-        "/system/fonts/NotoSansArabicUI-Regular.ttf",
-        "/system/fonts/NotoSansArabic-Regular.ttf",
-        "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
-        "/system/fonts/NotoNaskhArabic-Regular.ttf",
-        "/system/fonts/DroidNaskh-Regular.ttf",
-        "/system/fonts/NotoSansArabicUI-VF.ttf",
-        "/system/fonts/NotoSansArabic-VF.ttf",
-    ]
-
-    for regular, bold in bundled_pairs:
-        if os.path.isfile(regular):
-            bold_path = bold if bold and os.path.isfile(bold) else regular
-            LabelBase.register(
-                name="PersianUI", fn_regular=regular, fn_bold=bold_path
-            )
-            return "PersianUI"
-
-    for path in system_regular:
-        if os.path.isfile(path):
-            LabelBase.register(
-                name="PersianUI", fn_regular=path, fn_bold=path
-            )
-            return "PersianUI"
+    def _valid_ttf(path):
+        try:
+            if not os.path.isfile(path) or os.path.getsize(path) < 4096:
+                return False
+            with open(path, "rb") as fh:
+                magic = fh.read(4)
+            return magic in (b"\x00\x01\x00\x00", b"true", b"OTTO", b"ttcf")
+        except Exception:
+            return False
 
     try:
-        import glob
-        candidates = sorted(
-            glob.glob("/system/fonts/*Arabic*Regular*.ttf")
-            + glob.glob("/system/fonts/*Naskh*Regular*.ttf")
-            + glob.glob("/system/fonts/*Arabic*.ttf")
-            + glob.glob("/system/fonts/*Naskh*.ttf")
-        )
-        for path in candidates:
-            if os.path.isfile(path):
-                LabelBase.register(
-                    name="PersianUI", fn_regular=path, fn_bold=path
-                )
-                return "PersianUI"
+        base = os.path.dirname(os.path.abspath(__file__))
+        candidates = [
+            (os.path.join(base, "fonts", "Vazirmatn-Regular.ttf"),
+             os.path.join(base, "fonts", "Vazirmatn-Bold.ttf")),
+            ("/system/fonts/NotoSansArabicUI-Regular.ttf", None),
+            ("/system/fonts/NotoSansArabic-Regular.ttf", None),
+            ("/system/fonts/DroidNaskh-Regular.ttf", None),
+        ]
+        for regular, bold in candidates:
+            if _valid_ttf(regular):
+                bold_path = bold if (bold and _valid_ttf(bold)) else regular
+                try:
+                    LabelBase.register(
+                        name="PersianUI", fn_regular=regular, fn_bold=bold_path
+                    )
+                    return "PersianUI"
+                except Exception:
+                    continue
     except Exception:
         pass
     return "Roboto"
 
 
-PERSIAN_FONT = _register_persian_font()
+try:
+    PERSIAN_FONT = _register_persian_font()
+except Exception:
+    PERSIAN_FONT = "Roboto"
 LATIN_FONT = "Roboto"
 
 
@@ -390,16 +376,18 @@ class YouTubeDownloaderApp(App):
         with mark.canvas:
             Color(*WHITE)
             mark_triangle = Triangle(points=[0, 0, 0, 0, 0, 0])
-        with mark.canvas.after:
-            Color(RED[0], RED[1], RED[2], 0.30)
-            mark_ring = Line(width=dp(1.4), circle=(0, 0, 0))
+        # Decorative ring around the play mark is intentionally disabled.
+        # `Line` with a circle caused GLES crashes on some Android drivers;
+        # if the ring is wanted later, replace this with a second Ellipse.
+        mark_ring = None
 
         def update_mark(*_):
             size = min(mark.width, mark.height)
             cx, cy = mark.center
             mark_circle.pos = (cx - size / 2, cy - size / 2)
             mark_circle.size = (size, size)
-            mark_ring.circle = (cx, cy, size / 2 + dp(4))
+            if mark_ring is not None:
+                mark_ring.circle = (cx, cy, size / 2 + dp(4))
             mark_triangle.points = [
                 cx - dp(7), cy - dp(10),
                 cx - dp(7), cy + dp(10),
