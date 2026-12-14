@@ -262,7 +262,7 @@ class RoundedPanel(BoxLayout):
         self._fill_rect.radius = [r] * 4
 
 
-class ActionButton(Button):
+class PrimaryActionButton(Button):
     """Solid accent button with proper pressed / disabled states."""
     base_color = ListProperty(RED)
 
@@ -465,7 +465,7 @@ class YouTubeDownloaderApp(App):
         root.add_widget(quality_panel)
 
         # --- Primary action ---------------------------------------------------
-        self.action_button = ActionButton(
+        self.action_button = PrimaryActionButton(
             text=fa("بررسی کیفیت‌ها"), size_hint_y=None, height=dp(52),
             font_name=PERSIAN_FONT, font_size=TS_TITLE, bold=True,
             color=WHITE,
