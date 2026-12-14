@@ -10,6 +10,7 @@ from yt_dlp import YoutubeDL
 
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.core.text import LabelBase
 from kivy.metrics import dp
 from kivy.properties import ListProperty, NumericProperty
 from kivy.uix.boxlayout import BoxLayout
@@ -18,20 +19,37 @@ from kivy.uix.label import Label
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
-from kivy.graphics import Color, Ellipse, RoundedRectangle, Triangle
+from kivy.graphics import Color, Ellipse, Line, RoundedRectangle, Triangle
 from kivy.core.window import Window
 
 
 # -----------------------------------------------------------------------------
-# Visual theme: YouTube-inspired dark charcoal with a red accent.
+# Visual theme: Material-inspired dark surface hierarchy with YouTube red.
+# Surfaces are ordered from the window background (lowest) to focused widgets.
 # -----------------------------------------------------------------------------
-BG = (0.055, 0.055, 0.055, 1)
-CARD = (0.105, 0.105, 0.105, 1)
-CARD_ALT = (0.145, 0.145, 0.145, 1)
-RED = (1.0, 0.035, 0.12, 1)
-WHITE = (0.96, 0.96, 0.96, 1)
-MUTED = (0.66, 0.66, 0.66, 1)
-TRACK = (0.25, 0.25, 0.25, 1)
+BG        = (0.043, 0.043, 0.055, 1)   # window background
+SURFACE_1 = (0.075, 0.075, 0.090, 1)   # cards
+SURFACE_2 = (0.110, 0.110, 0.128, 1)   # inputs / spinners
+SURFACE_3 = (0.150, 0.150, 0.170, 1)   # pressed / focus
+OUTLINE   = (0.196, 0.196, 0.220, 1)   # hairline borders
+
+RED       = (1.000, 0.000, 0.180, 1)   # brand / progress
+RED_DOWN  = (0.780, 0.000, 0.140, 1)   # button pressed
+RED_DIS   = (0.340, 0.030, 0.085, 1)   # button disabled
+
+WHITE     = (0.965, 0.965, 0.975, 1)   # primary text
+TEXT_2    = (0.740, 0.740, 0.780, 1)   # secondary text
+MUTED     = (0.540, 0.540, 0.590, 1)   # tertiary / hints
+TRACK     = (0.170, 0.170, 0.190, 1)   # progress track
+SUCCESS   = (0.290, 0.820, 0.470, 1)   # completed state
+
+# Type scale (sp)
+TS_DISPLAY = "21sp"
+TS_TITLE   = "15sp"
+TS_BODY    = "13sp"
+TS_LABEL   = "11sp"
+TS_CAPTION = "10sp"
+TS_MICRO   = "9sp"
 
 YOUTUBE_HOSTS = {
     "youtube.com",
@@ -53,18 +71,28 @@ def fa(text):
 def safe_technical_text(value, limit=220):
     """Return readable ASCII diagnostics for the Roboto technical label."""
     text = str(value or "")
-    # Remove ANSI escapes and control characters from third-party error output.
     text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
     text = text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
-    # Keep basic printable ASCII only; Persian explanations are shown separately.
     text = "".join(ch if 32 <= ord(ch) <= 126 else " " for ch in text)
     text = re.sub(r"\s+", " ", text).strip()
     return text[:limit] or "No readable technical details. Check Android logcat."
 
 
-def find_persian_font():
-    """Find an Android Noto Arabic font without bundling a font file."""
-    candidates = (
+def _register_persian_font():
+    """Register a Persian-capable font under the alias ``PersianUI``.
+
+    Bundled fonts win so rendering is identical on every device. If none
+    are bundled, fall back to system Noto Arabic fonts, then to Roboto.
+    """
+    base = os.path.dirname(os.path.abspath(__file__))
+    bundled_pairs = [
+        (os.path.join(base, "fonts", "Vazirmatn-Regular.ttf"),
+         os.path.join(base, "fonts", "Vazirmatn-Bold.ttf")),
+        (os.path.join(base, "fonts", "Vazirmatn-Medium.ttf"), None),
+        (os.path.join(base, "fonts", "Vazirmatn.ttf"), None),
+        (os.path.join(base, "assets", "Vazirmatn-Regular.ttf"), None),
+    ]
+    system_regular = [
         "/system/fonts/NotoSansArabicUI-Regular.ttf",
         "/system/fonts/NotoSansArabic-Regular.ttf",
         "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
@@ -72,27 +100,44 @@ def find_persian_font():
         "/system/fonts/DroidNaskh-Regular.ttf",
         "/system/fonts/NotoSansArabicUI-VF.ttf",
         "/system/fonts/NotoSansArabic-VF.ttf",
-        "/system/fonts/NotoNaskhArabic-VF.ttf",
-    )
-    for candidate in candidates:
-        if os.path.isfile(candidate):
-            return candidate
+    ]
+
+    for regular, bold in bundled_pairs:
+        if os.path.isfile(regular):
+            bold_path = bold if bold and os.path.isfile(bold) else regular
+            LabelBase.register(
+                name="PersianUI", fn_regular=regular, fn_bold=bold_path
+            )
+            return "PersianUI"
+
+    for path in system_regular:
+        if os.path.isfile(path):
+            LabelBase.register(
+                name="PersianUI", fn_regular=path, fn_bold=path
+            )
+            return "PersianUI"
 
     try:
         import glob
-        matches = sorted(
-            glob.glob("/system/fonts/*Arabic*")
-            + glob.glob("/system/fonts/*Naskh*")
+        candidates = sorted(
+            glob.glob("/system/fonts/*Arabic*Regular*.ttf")
+            + glob.glob("/system/fonts/*Naskh*Regular*.ttf")
+            + glob.glob("/system/fonts/*Arabic*.ttf")
+            + glob.glob("/system/fonts/*Naskh*.ttf")
         )
-        for candidate in matches:
-            if candidate.lower().endswith((".ttf", ".otf")) and os.path.isfile(candidate):
-                return candidate
+        for path in candidates:
+            if os.path.isfile(path):
+                LabelBase.register(
+                    name="PersianUI", fn_regular=path, fn_bold=path
+                )
+                return "PersianUI"
     except Exception:
         pass
     return "Roboto"
 
 
-PERSIAN_FONT = find_persian_font()
+PERSIAN_FONT = _register_persian_font()
+LATIN_FONT = "Roboto"
 
 
 def human_size(number):
@@ -107,7 +152,6 @@ def human_size(number):
 
 
 def validate_youtube_url(url):
-    """Accept normal YouTube video, Shorts, live, and short URLs only."""
     parsed = urlparse((url or "").strip())
     host = (parsed.hostname or "").lower().rstrip(".")
     allowed = (
@@ -130,13 +174,6 @@ def _number(value, default=0.0):
 
 
 def available_quality_options(info):
-    """Build quality choices that can merge adaptive video/audio streams.
-
-    YouTube commonly serves high resolutions as video-only DASH formats plus a
-    separate audio stream. The selector intentionally asks yt-dlp for the best
-    video at or below the selected height plus the best audio, with a progressive
-    single-file fallback. FFmpeg performs the final container merge.
-    """
     all_formats = info.get("formats") or []
     heights = set()
     progressive_heights = set()
@@ -162,8 +199,6 @@ def available_quality_options(info):
             if item.get("acodec") not in (None, "none"):
                 progressive_heights.add(height)
 
-    # If the extractor did not expose a separate audio-only stream, only show
-    # heights for which a progressive (already muxed) fallback actually exists.
     if not has_audio_only and progressive_heights:
         heights = progressive_heights
     elif not has_audio_only and not progressive_heights:
@@ -183,7 +218,6 @@ def available_quality_options(info):
 
 
 def available_audio_quality_options(info):
-    """Return MP3 bitrate presets when the extracted formats contain audio."""
     all_formats = info.get("formats") or []
     has_audio = any(
         item.get("acodec") not in (None, "none")
@@ -191,9 +225,6 @@ def available_audio_quality_options(info):
     )
     if not has_audio:
         return []
-
-    # These are target MP3 bitrates. A higher target cannot improve audio
-    # quality beyond the bitrate/quality of YouTube's source stream.
     return [
         {
             "kind": "audio",
@@ -205,25 +236,77 @@ def available_audio_quality_options(info):
     ]
 
 
+# -----------------------------------------------------------------------------
+# Custom widgets
+# -----------------------------------------------------------------------------
 class RoundedPanel(BoxLayout):
-    background_color = ListProperty(CARD)
+    """Card with a hairline outline and rounded corners."""
+    background_color = ListProperty(SURFACE_1)
+    outline_color = ListProperty(OUTLINE)
+    corner_radius = NumericProperty(16)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         with self.canvas.before:
-            self._color_instruction = Color(*self.background_color)
-            self._background = RoundedRectangle(
-                pos=self.pos,
-                size=self.size,
-                radius=[dp(17), dp(17), dp(17), dp(17)],
+            self._outline_color_instr = Color(*OUTLINE)
+            self._outline_rect = RoundedRectangle(
+                pos=self.pos, size=self.size, radius=[dp(17)] * 4,
             )
-        self.bind(pos=self._update_canvas, size=self._update_canvas,
-                  background_color=self._update_canvas)
+            self._fill_color_instr = Color(*SURFACE_1)
+            self._fill_rect = RoundedRectangle(
+                pos=self.pos, size=self.size, radius=[dp(16)] * 4,
+            )
+        self.bind(
+            pos=self._redraw, size=self._redraw,
+            background_color=self._redraw,
+            outline_color=self._redraw,
+        )
+        self._redraw()
 
-    def _update_canvas(self, *_):
-        self._color_instruction.rgba = self.background_color
-        self._background.pos = self.pos
-        self._background.size = self.size
+    def _redraw(self, *_):
+        ow = dp(1)
+        r = dp(self.corner_radius)
+        self._outline_color_instr.rgba = self.outline_color
+        self._outline_rect.pos = (self.x - ow, self.y - ow)
+        self._outline_rect.size = (self.width + 2 * ow, self.height + 2 * ow)
+        self._outline_rect.radius = [r + ow] * 4
+        self._fill_color_instr.rgba = self.background_color
+        self._fill_rect.pos = self.pos
+        self._fill_rect.size = self.size
+        self._fill_rect.radius = [r] * 4
+
+
+class ActionButton(Button):
+    """Solid accent button with proper pressed / disabled states."""
+    base_color = ListProperty(RED)
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("background_normal", "")
+        kwargs.setdefault("background_down", "")
+        kwargs.setdefault("background_color", (0, 0, 0, 0))
+        kwargs.setdefault("disabled_color", (0.98, 0.90, 0.92, 0.55))
+        super().__init__(**kwargs)
+        with self.canvas.before:
+            self._fill_color_instr = Color(*RED)
+            self._fill_rect = RoundedRectangle(
+                pos=self.pos, size=self.size, radius=[dp(14)] * 4,
+            )
+        self.bind(
+            pos=self._redraw, size=self._redraw,
+            state=self._redraw, disabled=self._redraw,
+            base_color=self._redraw,
+        )
+        self._redraw()
+
+    def _redraw(self, *_):
+        self._fill_rect.pos = self.pos
+        self._fill_rect.size = self.size
+        if self.disabled:
+            self._fill_color_instr.rgba = RED_DIS
+        elif self.state == "down":
+            self._fill_color_instr.rgba = RED_DOWN
+        else:
+            self._fill_color_instr.rgba = self.base_color
 
 
 class ProgressMeter(Widget):
@@ -234,13 +317,17 @@ class ProgressMeter(Widget):
         super().__init__(**kwargs)
         with self.canvas:
             self._track_color = Color(*TRACK)
-            self._track = RoundedRectangle(pos=self.pos, size=self.size,
-                                           radius=[dp(6)] * 4)
+            self._track = RoundedRectangle(
+                pos=self.pos, size=self.size, radius=[dp(5)] * 4,
+            )
             self._fill_color = Color(*RED)
-            self._fill = RoundedRectangle(pos=self.pos, size=(0, self.height),
-                                          radius=[dp(6)] * 4)
-        self.bind(pos=self._redraw, size=self._redraw, value=self._redraw,
-                  maximum=self._redraw)
+            self._fill = RoundedRectangle(
+                pos=self.pos, size=(0, self.height), radius=[dp(5)] * 4,
+            )
+        self.bind(
+            pos=self._redraw, size=self._redraw,
+            value=self._redraw, maximum=self._redraw,
+        )
 
     def _redraw(self, *_):
         self._track.pos = self.pos
@@ -250,8 +337,22 @@ class ProgressMeter(Widget):
         self._fill.size = (self.width * ratio, self.height)
 
 
+# -----------------------------------------------------------------------------
+# App
+# -----------------------------------------------------------------------------
 class YouTubeDownloaderApp(App):
     title = "YouTube Downloader"
+
+    def _section_label(self, text_key, height_dp=18):
+        """Right-aligned bold section label inside a card."""
+        lbl = Label(
+            text=fa(text_key), color=TEXT_2,
+            font_name=PERSIAN_FONT, font_size=TS_LABEL, bold=True,
+            halign="right", valign="middle",
+            size_hint_y=None, height=dp(height_dp),
+        )
+        lbl.bind(size=lambda i, v: setattr(i, "text_size", v))
+        return lbl
 
     def build(self):
         Window.clearcolor = BG
@@ -266,35 +367,42 @@ class YouTubeDownloaderApp(App):
 
         root = BoxLayout(
             orientation="vertical",
-            padding=[dp(19), dp(22), dp(19), dp(17)],
+            padding=[dp(18), dp(20), dp(18), dp(16)],
             spacing=dp(12),
         )
         with root.canvas.before:
             self._root_bg_color = Color(*BG)
-            self._root_bg = RoundedRectangle(pos=root.pos, size=root.size, radius=[0])
+            self._root_bg = RoundedRectangle(
+                pos=root.pos, size=root.size, radius=[0],
+            )
         self.root_layout = root
         root.bind(pos=self._update_root_bg, size=self._update_root_bg)
 
-        # Brand header.
-        header = BoxLayout(orientation="horizontal", spacing=dp(13),
-                           size_hint_y=None, height=dp(65))
-        # Draw the play symbol as vector geometry. This avoids missing-glyph
-        # boxes on Android devices whose default font lacks the ▶ character.
-        mark = Widget(size_hint_x=None, width=dp(56))
+        # --- Brand header -----------------------------------------------------
+        header = BoxLayout(
+            orientation="horizontal", spacing=dp(14),
+            size_hint_y=None, height=dp(64),
+        )
+        mark = Widget(size_hint_x=None, width=dp(54))
         with mark.canvas.before:
             Color(*RED)
             mark_circle = Ellipse(pos=mark.pos, size=mark.size)
         with mark.canvas:
             Color(*WHITE)
             mark_triangle = Triangle(points=[0, 0, 0, 0, 0, 0])
+        with mark.canvas.after:
+            Color(RED[0], RED[1], RED[2], 0.30)
+            mark_ring = Line(width=dp(1.4), circle=(0, 0, 0))
 
         def update_mark(*_):
-            mark_circle.pos = mark.pos
-            mark_circle.size = mark.size
+            size = min(mark.width, mark.height)
             cx, cy = mark.center
+            mark_circle.pos = (cx - size / 2, cy - size / 2)
+            mark_circle.size = (size, size)
+            mark_ring.circle = (cx, cy, size / 2 + dp(4))
             mark_triangle.points = [
-                cx - dp(6), cy - dp(11),
-                cx - dp(6), cy + dp(11),
+                cx - dp(7), cy - dp(10),
+                cx - dp(7), cy + dp(10),
                 cx + dp(11), cy,
             ]
 
@@ -302,146 +410,140 @@ class YouTubeDownloaderApp(App):
         update_mark()
         header.add_widget(mark)
 
-        brand_text = BoxLayout(orientation="vertical", spacing=dp(2))
+        brand_text = BoxLayout(orientation="vertical", spacing=dp(3))
         brand_text.add_widget(Label(
             text="YouTube Downloader", color=WHITE, bold=True,
-            font_size="21sp", halign="left", valign="middle",
-        ))
-        brand_text.add_widget(Label(
-            text=fa("کیفیت دلخواه، دانلود و ترکیب خودکار صدا و تصویر"),
-            color=MUTED, font_name=PERSIAN_FONT, font_size="12sp",
+            font_name=LATIN_FONT, font_size=TS_DISPLAY,
             halign="left", valign="middle",
         ))
+        brand_sub = Label(
+            text=fa("کیفیت دلخواه، دانلود و ترکیب خودکار صدا و تصویر"),
+            color=MUTED, font_name=PERSIAN_FONT, font_size=TS_CAPTION,
+            halign="left", valign="middle",
+        )
+        brand_sub.bind(size=lambda i, v: setattr(i, "text_size", v))
+        brand_text.add_widget(brand_sub)
         header.add_widget(brand_text)
         root.add_widget(header)
 
-        # URL input card.
+        # --- URL input card ---------------------------------------------------
         input_panel = RoundedPanel(
-            orientation="vertical", padding=[dp(14), dp(10), dp(14), dp(12)],
-            spacing=dp(7), size_hint_y=None, height=dp(112),
-            background_color=CARD,
+            orientation="vertical",
+            padding=[dp(16), dp(10), dp(16), dp(14)],
+            spacing=dp(8),
+            size_hint_y=None, height=dp(110),
         )
-        input_panel.add_widget(Label(
-            text=fa("لینک ویدئوی یوتیوب"), color=WHITE,
-            font_name=PERSIAN_FONT, font_size="13sp",
-            halign="right", valign="middle", size_hint_y=None, height=dp(23),
-        ))
+        input_panel.add_widget(self._section_label("لینک ویدئوی یوتیوب", 22))
         self.url_input = TextInput(
             hint_text="https://www.youtube.com/watch?v=...",
             multiline=False, write_tab=False, size_hint_y=None,
-            height=dp(49), font_size="13sp", font_name="Roboto",
+            height=dp(50), font_size=TS_BODY, font_name=LATIN_FONT,
             foreground_color=WHITE, hint_text_color=MUTED,
-            cursor_color=RED, padding=[dp(12), dp(13)],
+            cursor_color=RED, padding=[dp(14), dp(14)],
             background_normal="", background_active="",
-            background_color=CARD_ALT,
+            background_color=SURFACE_2,
         )
         input_panel.add_widget(self.url_input)
         root.add_widget(input_panel)
 
-        # Output type and quality selectors.
+        # --- Output type & quality selectors ---------------------------------
         quality_panel = RoundedPanel(
-            orientation="vertical", padding=[dp(14), dp(8), dp(14), dp(10)],
-            spacing=dp(4), size_hint_y=None, height=dp(146),
-            background_color=CARD,
+            orientation="vertical",
+            padding=[dp(16), dp(10), dp(16), dp(12)],
+            spacing=dp(6),
+            size_hint_y=None, height=dp(156),
         )
-        quality_panel.add_widget(Label(
-            text=fa("نوع خروجی"), color=MUTED,
-            font_name=PERSIAN_FONT, font_size="11sp",
-            halign="right", valign="middle", size_hint_y=None, height=dp(18),
-        ))
+        quality_panel.add_widget(self._section_label("نوع خروجی", 18))
         self.output_spinner = Spinner(
             text="Video",
             values=("Video", "MP3 only"),
-            size_hint_y=None, height=dp(36), disabled=False,
-            font_name="Roboto", font_size="13sp",
+            size_hint_y=None, height=dp(38), disabled=False,
+            font_name=LATIN_FONT, font_size=TS_BODY,
             color=WHITE, background_normal="", background_down="",
-            background_color=CARD_ALT,
+            background_color=SURFACE_2,
         )
         self.output_spinner.bind(text=self.on_output_mode_change)
         quality_panel.add_widget(self.output_spinner)
 
-        quality_panel.add_widget(Label(
-            text=fa("کیفیت دانلود"), color=MUTED,
-            font_name=PERSIAN_FONT, font_size="11sp",
-            halign="right", valign="middle", size_hint_y=None, height=dp(18),
-        ))
+        quality_panel.add_widget(self._section_label("کیفیت دانلود", 18))
         self.quality_spinner = Spinner(
             text=fa("ابتدا لینک را بررسی کن"), values=(),
             size_hint_y=None, height=dp(40), disabled=True,
-            font_name=PERSIAN_FONT, font_size="13sp",
+            font_name=PERSIAN_FONT, font_size=TS_BODY,
             color=WHITE, background_normal="", background_down="",
-            background_color=CARD_ALT,
+            background_color=SURFACE_2,
         )
         quality_panel.add_widget(self.quality_spinner)
         root.add_widget(quality_panel)
 
-        self.action_button = Button(
-            text=fa("بررسی کیفیت‌ها"), size_hint_y=None, height=dp(53),
-            font_name=PERSIAN_FONT, font_size="15sp", bold=True,
-            color=WHITE, background_normal="", background_down="",
-            background_color=RED,
+        # --- Primary action ---------------------------------------------------
+        self.action_button = ActionButton(
+            text=fa("بررسی کیفیت‌ها"), size_hint_y=None, height=dp(52),
+            font_name=PERSIAN_FONT, font_size=TS_TITLE, bold=True,
+            color=WHITE,
         )
         self.action_button.bind(on_release=self.on_action)
         root.add_widget(self.action_button)
 
-        # Download progress card.
+        # --- Progress card ----------------------------------------------------
         progress_panel = RoundedPanel(
-            orientation="vertical", padding=[dp(15), dp(12), dp(15), dp(12)],
-            spacing=dp(6), size_hint_y=None, height=dp(208),
-            background_color=CARD,
+            orientation="vertical",
+            padding=[dp(16), dp(14), dp(16), dp(12)],
+            spacing=dp(7),
+            size_hint_y=None, height=dp(192),
         )
         self.status_label = Label(
             text=fa("آماده"), color=WHITE, font_name=PERSIAN_FONT,
-            font_size="13sp", halign="center", valign="middle",
-            size_hint_y=None, height=dp(34),
+            font_size=TS_BODY, bold=True,
+            halign="center", valign="middle",
+            size_hint_y=None, height=dp(28),
         )
-        self.status_label.bind(size=lambda instance, value: setattr(instance, "text_size", value))
+        self.status_label.bind(size=lambda i, v: setattr(i, "text_size", v))
         progress_panel.add_widget(self.status_label)
 
-        self.progress = ProgressMeter(size_hint_y=None, height=dp(11), value=0)
+        self.progress = ProgressMeter(size_hint_y=None, height=dp(10), value=0)
         progress_panel.add_widget(self.progress)
 
-        # Percentages, units and separators are Latin technical text: use Roboto.
         self.progress_label = Label(
-            text="0%  |  0 B / N/A", color=WHITE, font_name="Roboto",
-            font_size="12sp",
-            halign="center", valign="middle", size_hint_y=None, height=dp(23),
+            text="0%  |  0 B / N/A", color=WHITE, font_name=LATIN_FONT,
+            font_size="12sp", bold=True,
+            halign="center", valign="middle", size_hint_y=None, height=dp(22),
         )
+        self.progress_label.bind(size=lambda i, v: setattr(i, "text_size", v))
         progress_panel.add_widget(self.progress_label)
 
-        # Localized stage/explanation stays in the Persian font.
         self.detail_label = Label(
-            text="", color=MUTED, font_name=PERSIAN_FONT, font_size="10sp",
+            text="", color=TEXT_2, font_name=PERSIAN_FONT, font_size=TS_CAPTION,
             halign="center", valign="middle", size_hint_y=None, height=dp(24),
         )
-        self.detail_label.bind(size=lambda instance, value: setattr(instance, "text_size", value))
+        self.detail_label.bind(size=lambda i, v: setattr(i, "text_size", v))
         progress_panel.add_widget(self.detail_label)
 
-        # Raw yt-dlp / FFmpeg / Java diagnostics are ASCII-sanitized and shown
-        # separately in Roboto, never passed through Persian reshaping.
         self.technical_label = Label(
-            text="", color=MUTED, font_name="Roboto", font_size="9sp",
-            halign="left", valign="middle", size_hint_y=None, height=dp(46),
+            text="", color=MUTED, font_name=LATIN_FONT, font_size=TS_MICRO,
+            halign="left", valign="middle", size_hint_y=None, height=dp(48),
         )
-        self.technical_label.bind(size=lambda instance, value: setattr(instance, "text_size", value))
+        self.technical_label.bind(size=lambda i, v: setattr(i, "text_size", v))
         progress_panel.add_widget(self.technical_label)
         root.add_widget(progress_panel)
 
+        # --- Footer -----------------------------------------------------------
         footer = BoxLayout(
-            orientation="vertical", spacing=dp(0),
-            size_hint_y=None, height=dp(37),
+            orientation="vertical", spacing=dp(2),
+            size_hint_y=None, height=dp(36),
         )
         self.footer_detail_label = Label(
             text=fa("پس از دانلود و ترکیب، ویدئو در پوشهٔ زیر ذخیره می‌شود"),
-            color=MUTED, font_name=PERSIAN_FONT, font_size="10sp",
+            color=MUTED, font_name=PERSIAN_FONT, font_size=TS_CAPTION,
             halign="center", valign="middle",
         )
+        self.footer_detail_label.bind(size=lambda i, v: setattr(i, "text_size", v))
         footer.add_widget(self.footer_detail_label)
-        # Keep the Latin folder path in a Latin-capable font.
         self.footer_path_label = Label(
-            text="Movies/YouTube", color=MUTED, font_name="Roboto",
-            font_size="9sp", halign="center", valign="middle",
+            text="Movies/YouTube", color=MUTED, font_name=LATIN_FONT,
+            font_size=TS_MICRO, halign="center", valign="middle",
         )
+        self.footer_path_label.bind(size=lambda i, v: setattr(i, "text_size", v))
         footer.add_widget(self.footer_path_label)
         root.add_widget(footer)
         return root
@@ -470,7 +572,6 @@ class YouTubeDownloaderApp(App):
             self.footer_path_label.text = "Movies/YouTube"
 
     def on_start(self):
-        # Android 9 and earlier require the legacy storage permission for MediaStore.
         try:
             from jnius import autoclass
             sdk = autoclass("android.os.Build$VERSION").SDK_INT
@@ -478,8 +579,6 @@ class YouTubeDownloaderApp(App):
                 from android.permissions import Permission, request_permissions
                 request_permissions([Permission.WRITE_EXTERNAL_STORAGE])
         except Exception:
-            # Current Android releases use scoped MediaStore access and need no
-            # broad storage permission for the app's own published media.
             pass
 
     def on_action(self, *_):
@@ -491,10 +590,11 @@ class YouTubeDownloaderApp(App):
             self.reset_app()
 
     def _set_status(self, message, detail="", diagnostic=""):
-        # Persian copy and technical diagnostics use separate fonts and shaping.
         self.status_label.text = fa(message)
         self.detail_label.text = fa(str(detail or ""))
-        self.technical_label.text = safe_technical_text(diagnostic) if diagnostic else ""
+        self.technical_label.text = (
+            safe_technical_text(diagnostic) if diagnostic else ""
+        )
 
     @staticmethod
     def _extract_options():
@@ -510,11 +610,6 @@ class YouTubeDownloaderApp(App):
             "extractor_retries": 5,
             "fragment_retries": 10,
             "ca_certs": certifi.where(),
-            # Let yt-dlp choose the matching headers for each YouTube client.
-            # A global custom User-Agent can conflict with client-specific requests.
-            # QuickJS-NG is bundled as an Android-native executable by
-            # build_android.sh. yt-dlp uses yt-dlp-ejs for YouTube's current
-            # JavaScript challenge scripts.
             "js_runtimes": {"quickjs": {"path": qjs_path}},
         }
 
@@ -553,9 +648,6 @@ class YouTubeDownloaderApp(App):
                     "FFmpeg داخل برنامه پیدا نشد. نسخه اندرویدی را با وابستگی ffmpeg بساز."
                 )
 
-            # Try yt-dlp's automatic client selection first. If YouTube exposes
-            # too few formats (often due to evolving PO-token rules), try a few
-            # other public clients that can expose different stream endpoints.
             client_attempts = [
                 ("automatic", None),
                 ("android_vr", {"youtube": {"player_client": ["android_vr"]}}),
@@ -578,20 +670,20 @@ class YouTubeDownloaderApp(App):
                     if not info:
                         raise RuntimeError("اطلاعات ویدئو دریافت نشد.")
                     if info.get("_type") == "playlist":
-                        entries = [entry for entry in (info.get("entries") or []) if entry]
+                        entries = [e for e in (info.get("entries") or []) if e]
                         if not entries:
                             raise RuntimeError("این لینک شامل ویدئوی قابل دریافت نیست.")
                         info = entries[0]
 
                     if self.output_mode == "mp3":
                         formats = available_audio_quality_options(info)
-                        # Audio options are fixed target MP3 bitrates; any audio
-                        # stream is sufficient for the selected conversion path.
                         score = (1 if formats else 0, len(formats))
                         ready_enough = bool(formats)
                     else:
                         formats = available_quality_options(info)
-                        max_height = max((item["height"] for item in formats), default=0)
+                        max_height = max(
+                            (item["height"] for item in formats), default=0
+                        )
                         score = (max_height, len(formats))
                         ready_enough = max_height >= 1080
 
@@ -600,9 +692,6 @@ class YouTubeDownloaderApp(App):
                         best_formats = formats
                         best_args = extractor_args
                         best_score = score
-
-                    # Stop when a common full-HD result is available for video,
-                    # or audio streams are available for an MP3-only request.
                     if ready_enough:
                         break
                 except Exception as client_error:
@@ -610,10 +699,11 @@ class YouTubeDownloaderApp(App):
 
             if best_info is None or not best_formats:
                 details = " | ".join(errors[-3:])
-                if self.output_mode == "mp3":
-                    reason = "هیچ جریان صوتی قابل دانلودی پیدا نشد. "
-                else:
-                    reason = "هیچ جریان ویدئویی قابل دانلودی پیدا نشد. "
+                reason = (
+                    "هیچ جریان صوتی قابل دانلودی پیدا نشد. "
+                    if self.output_mode == "mp3"
+                    else "هیچ جریان ویدئویی قابل دانلودی پیدا نشد. "
+                )
                 raise RuntimeError(
                     reason + "ممکن است ویدئو خصوصی، نیازمند ورود، محدود به منطقه/سن، "
                     "یا دارای DRM باشد. " + details
@@ -641,7 +731,7 @@ class YouTubeDownloaderApp(App):
             labels.append(label)
 
         self.quality_spinner.values = tuple(labels)
-        self.quality_spinner.font_name = "Roboto"
+        self.quality_spinner.font_name = LATIN_FONT
         self.quality_spinner.text = labels[0]
         self.quality_spinner.disabled = False
         self.output_spinner.disabled = True
@@ -651,12 +741,13 @@ class YouTubeDownloaderApp(App):
             self.action_button.text = fa("دانلود با کیفیت انتخابی")
         self.action_button.disabled = False
         self.mode = "download"
-        # Do not place arbitrary Latin video titles or technical acronyms in
-        # labels rendered with the Persian-only font.
         if self.output_mode == "mp3":
             self._set_status("صدا برای دریافت آماده است", "نرخ بیت دلخواه را انتخاب کن")
         else:
-            self._set_status("ویدئو برای دریافت آماده است", f"تعداد کیفیت‌های قابل انتخاب: {len(formats)}")
+            self._set_status(
+                "ویدئو برای دریافت آماده است",
+                f"تعداد کیفیت‌های قابل انتخاب: {len(formats)}",
+            )
 
     def _inspect_failed(self, message):
         self.mode = "inspect"
@@ -768,8 +859,6 @@ class YouTubeDownloaderApp(App):
                     )
 
             options = {
-                # Prefer adaptive DASH streams for the selected resolution;
-                # fall back to a progressive stream if that's all the video has.
                 "format": selected["format_selector"],
                 "outtmpl": output_template,
                 "noplaylist": True,
@@ -813,9 +902,6 @@ class YouTubeDownloaderApp(App):
                     raise RuntimeError(
                         f"دریافت یا تبدیل صدای ویدئو به MP3 ناموفق بود: {adaptive_error}"
                     ) from adaptive_error
-                # A few YouTube videos expose adaptive URLs that later fail on
-                # the media server. Retry once with a single-file progressive
-                # format, which can still work without a merge operation.
                 for name in os.listdir(out_dir):
                     if name.startswith(output_prefix + "."):
                         path = os.path.join(out_dir, name)
@@ -928,7 +1014,6 @@ class YouTubeDownloaderApp(App):
             )
 
     def _publish_to_gallery(self, source_path, video_id, height):
-        """Copy the downloaded file to Android MediaStore using Java NIO."""
         from jnius import autoclass
 
         PythonActivity = autoclass("org.kivy.android.PythonActivity")
@@ -958,7 +1043,6 @@ class YouTubeDownloaderApp(App):
             values.put("relative_path", "Movies/YouTube")
             values.put("is_pending", JavaBoolean(True))
         else:
-            # Legacy public-storage path for Android 9 and earlier.
             Environment = autoclass("android.os.Environment")
             JavaFile = autoclass("java.io.File")
             movies_dir = Environment.getExternalStoragePublicDirectory(
@@ -1035,7 +1119,6 @@ class YouTubeDownloaderApp(App):
         return f"Gallery: Movies/YouTube/{filename}"
 
     def _publish_to_music(self, source_path, video_id, bitrate):
-        """Copy an MP3 into Android MediaStore under Music/YouTube."""
         from jnius import autoclass
 
         PythonActivity = autoclass("org.kivy.android.PythonActivity")
@@ -1142,7 +1225,6 @@ class YouTubeDownloaderApp(App):
         self.progress_label.text = f"Downloading: {human_size(downloaded)}"
 
     def _set_processing_progress(self):
-        """Show final media processing without implying a 0-byte download."""
         self.progress.value = 98
         self.progress_label.text = "98%  |  Finalizing media"
 
